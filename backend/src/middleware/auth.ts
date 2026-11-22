@@ -31,6 +31,11 @@ export const authenticateUser = async (
       token = req.headers.authorization.split(' ')[1];
     }
 
+    // 3. Check query param (useful for browser OAuth redirect flows)
+    if (!token && req.query && typeof req.query.token === 'string') {
+      token = req.query.token;
+    }
+
     if (!token) {
       res.status(401).json({ error: 'Authentication required. No session or token found.' });
       return;

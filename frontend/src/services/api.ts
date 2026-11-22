@@ -128,8 +128,21 @@ export const userApi = {
 // ----------------- Google Gmail OAuth API -----------------
 export const googleAuthApi = {
   getStatus: () => api.get('/auth/google/status').then((r) => r.data),
-  initiateAuth: () => {
-    window.location.href = `${API_BASE}/auth/google`;
+  initiateAuth: async () => {
+    try {
+      const res = await api.get('/auth/google?format=json');
+      if (res.data?.authUrl) {
+        window.location.href = res.data.authUrl;
+        return;
+      }
+    } catch {
+      // Fallback with token in query param
+      const token = localStorage.getItem('access_token');
+      const fallbackUrl = token
+        ? `${API_BASE}/auth/google?token=${encodeURIComponent(token)}`
+        : `${API_BASE}/auth/google`;
+      window.location.href = fallbackUrl;
+    }
   },
   disconnect: () => api.post('/auth/google/disconnect').then((r) => r.data),
 };

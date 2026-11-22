@@ -20,6 +20,12 @@ export class GoogleAuthController {
       const userId = req.user.id;
       const authUrl = GoogleOAuthService.getAuthUrl(userId);
 
+      // Return JSON if requested by query, XHR, or Accept header
+      if (req.query.format === 'json' || req.xhr || req.headers.accept?.includes('application/json')) {
+        res.json({ authUrl });
+        return;
+      }
+
       if (req.accepts('html')) {
         res.redirect(authUrl);
         return;
