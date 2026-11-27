@@ -66,7 +66,7 @@ export const AdminLogin: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="albrachars@admin.com"
+                  placeholder="admin@example.com"
                   className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-rose-500 transition-colors"
                 />
                 <Mail className="absolute right-3.5 top-3 h-4 w-4 text-slate-500 pointer-events-none" />

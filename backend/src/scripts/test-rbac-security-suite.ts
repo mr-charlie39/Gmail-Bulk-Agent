@@ -75,8 +75,11 @@ async function runTestSuite() {
     // SUITE 1: Administrator Authentication & Seeding
     // -------------------------------------------------------------
     console.log('\x1b[1m[SUITE 1] Administrator Authentication & Seeding\x1b[0m');
-    const adminEmail = env.ADMIN_EMAIL || 'albrachars@admin.com';
-    const adminPassword = env.ADMIN_INITIAL_PASSWORD || 'AdminSecure@2026!';
+    const adminEmail = process.env.ADMIN_EMAIL;
+    const adminPassword = process.env.ADMIN_INITIAL_PASSWORD;
+    if (!adminEmail || !adminPassword) {
+      throw new Error('ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD must be set in environment to run RBAC suite');
+    }
 
     const adminLoginRes = await request(baseUrl, '/api/auth/login', {
       method: 'POST',

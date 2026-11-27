@@ -7,30 +7,30 @@ import fs from 'fs';
 import rateLimit from 'express-rate-limit';
 import routes from './routes';
 import { errorHandler } from './middleware/error';
-import { env } from './config/env';
+import { requestIdMiddleware } from './middleware/requestId';
+import { env, getAllowedOrigins } from './config/env';
 
 const app = express();
 
-// Security middleware
-app.use(
-  helmet({
-    contentSecurityPolicy: false, // Allows flexible SPA assets in local development
-  })
-);
+// Trust Vercel's single reverse-proxy hop so req.ip and rate limits use the real client IP
+app.set('trust proxy', 1);
+
+// Attach a safe request ID to every request and response
+app.use(requestIdMiddleware);
+
+// Security headers (default CSP enabled for JSON API)
+app.use(helmet());
+
+const allowedOrigins = getAllowedOrigins(env);
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (curl, server-to-server) or from approved origins
+      // Allow non-browser / same-origin requests with no Origin header
       if (!origin) return callback(null, true);
-      if (
-        origin === env.FRONTEND_URL ||
-        origin.endsWith('.vercel.app') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1')
-      ) {
+      if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(null, true);
+      return callback(null, false);
     },
     credentials: true,
   })
@@ -48,9 +48,12 @@ const limiter = rateLimit({
 });
 app.use('/api', limiter);
 
-// Request parsing
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// Request parsing: larger limit only for batch recipient import, 100 KB default elsewhere
+const batchJsonParser = express.json({ limit: '2mb' });
+app.use('/api/user/recipients/batch', batchJsonParser);
+app.use('/api/recipients/batch', batchJsonParser);
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 // Root status ping
 app.get('/', (req, res) => {
@@ -65,9 +68,9 @@ app.get('/', (req, res) => {
 // API routes
 app.use('/api', routes);
 
-// Serve static frontend build if present
+// Serve static frontend build only when explicitly opted in
 const frontendDistPath = path.resolve(__dirname, '../../frontend/dist');
-if (fs.existsSync(frontendDistPath)) {
+if (env.SERVE_STATIC === 'true' && fs.existsSync(frontendDistPath)) {
   app.use(express.static(frontendDistPath));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) {

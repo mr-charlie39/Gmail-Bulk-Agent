@@ -12,15 +12,7 @@ export interface AuditLogParams {
 
 export async function logAudit(params: AuditLogParams): Promise<void> {
   try {
-    let ipAddress = '127.0.0.1';
-    if (params.req) {
-      const forwarded = params.req.headers['x-forwarded-for'];
-      if (typeof forwarded === 'string') {
-        ipAddress = forwarded.split(',')[0].trim();
-      } else if (params.req.ip) {
-        ipAddress = params.req.ip;
-      }
-    }
+    const ipAddress = params.req?.ip || '127.0.0.1';
 
     await prisma.auditLog.create({
       data: {

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "rimraf dist && tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test dist/__tests__/*.test.js",
     "vercel-build": "prisma generate && tsc",
     "test:security": "tsc && node dist/scripts/test-rbac-security-suite.js",
     "start": "node dist/server.js",

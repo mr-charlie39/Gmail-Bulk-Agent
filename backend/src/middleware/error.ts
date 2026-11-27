@@ -9,21 +9,32 @@ export const errorHandler = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   next: NextFunction
 ): void => {
-  logger.error(`Error processing request ${req.method} ${req.path}:`, err);
+  const requestId = req.requestId;
+  logger.error(`Error processing request ${req.method} ${req.path} [${requestId || 'no-id'}]:`, err);
 
   if (err instanceof ZodError) {
     res.status(400).json({
+      code: 'VALIDATION_ERROR',
       error: 'Validation failed',
       details: err.flatten().fieldErrors,
+      requestId,
     });
     return;
   }
 
-  const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const statusCode = typeof err?.statusCode === 'number' && err.statusCode >= 400 ? err.statusCode : 500;
+  if (statusCode >= 500) {
+    res.status(statusCode).json({
+      code: 'INTERNAL_ERROR',
+      error: 'An unexpected error occurred',
+      requestId,
+    });
+    return;
+  }
 
   res.status(statusCode).json({
-    error: message,
-    ...(process.env.NODE_ENV === 'development' ? { stack: err.stack } : {}),
+    code: err?.code || 'REQUEST_ERROR',
+    error: err?.message || 'Request failed',
+    requestId,
   });
 };

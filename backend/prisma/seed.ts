@@ -1,12 +1,17 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/config/db';
-import { env } from '../src/config/env';
 
 async function seed() {
   console.log('[SEED] Checking initial administrator account...');
 
-  const adminEmail = (env.ADMIN_EMAIL || 'albrachars@admin.com').trim().toLowerCase();
-  const initialPassword = env.ADMIN_INITIAL_PASSWORD || 'AdminSecure@2026!';
+  const rawEmail = process.env.ADMIN_EMAIL;
+  const initialPassword = process.env.ADMIN_INITIAL_PASSWORD;
+  if (!rawEmail || !initialPassword || initialPassword.length < 8) {
+    console.error('[SEED ERROR] ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD (min 8 chars) must be set in the environment.');
+    process.exit(1);
+  }
+
+  const adminEmail = rawEmail.trim().toLowerCase();
 
   // Check if administrator already exists to avoid resetting credentials on restart
   const existingAdmin = await prisma.user.findFirst({
