@@ -173,11 +173,16 @@ export class AuthController {
           mustChangePassword: true,
           createdAt: true,
           lastLoginAt: true,
-          gmailConnection: {
+          mailboxes: {
             select: {
-              gmailAddress: true,
-              connected: true,
-              updatedAt: true,
+              id: true,
+              label: true,
+              fromEmail: true,
+              status: true,
+              dailyLimit: true,
+              sentToday: true,
+              imapHost: true,
+              lastVerifiedAt: true,
             },
           },
         },

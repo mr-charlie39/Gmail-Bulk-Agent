@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../config/db';
 import { AuthRequest } from '../types';
 import { logAudit } from '../utils/auditLogger';
+import { SAFE_MAILBOX_SELECT, sanitizeMailboxOutput } from '../services/mailbox.service';
 
 const createUserSchema = z.object({
   fullName: z.string().min(1, 'Full Name is required'),
@@ -30,20 +31,24 @@ export class AdminController {
         totalUsers,
         activeUsers,
         inactiveUsers,
-        connectedGmailAccounts,
+        activeMailboxes,
+        totalMailboxes,
         totalCampaigns,
         totalGenerated,
         totalSent,
+        totalQueued,
         totalFailed,
         pendingApprovals,
       ] = await Promise.all([
         prisma.user.count({ where: { role: 'USER' } }),
         prisma.user.count({ where: { role: 'USER', status: 'ACTIVE' } }),
         prisma.user.count({ where: { role: 'USER', status: 'INACTIVE' } }),
-        prisma.gmailConnection.count({ where: { connected: true } }),
+        prisma.mailbox.count({ where: { status: 'ACTIVE' } }),
+        prisma.mailbox.count(),
         prisma.campaign.count(),
         prisma.generatedEmail.count(),
-        prisma.sentEmail.count({ where: { status: { in: ['SENT', 'GMAIL_ACCEPTED'] } } }),
+        prisma.sentEmail.count({ where: { status: { in: ['SENT', 'SMTP_ACCEPTED', 'REPLIED'] } } }),
+        prisma.generatedEmail.count({ where: { status: { in: ['QUEUED', 'SENDING'] } } }),
         prisma.sentEmail.count({ where: { status: 'FAILED' } }),
         prisma.generatedEmail.count({ where: { approvalStatus: { in: ['PENDING_APPROVAL', 'DRAFT', 'QUALITY_CHECKED'] } } }),
       ]);
@@ -61,10 +66,12 @@ export class AdminController {
           totalUsers,
           activeUsers,
           inactiveUsers,
-          connectedGmailAccounts,
+          activeMailboxes,
+          totalMailboxes,
           totalCampaigns,
           totalGenerated,
           totalSent,
+          totalQueued,
           totalFailed,
           pendingApprovals,
         },
@@ -110,12 +117,15 @@ export class AdminController {
           mustChangePassword: true,
           createdAt: true,
           lastLoginAt: true,
-          gmailConnection: {
+          mailboxes: {
             select: {
-              gmailAddress: true,
-              connected: true,
-              tokenVersion: true,
-              updatedAt: true,
+              id: true,
+              label: true,
+              fromEmail: true,
+              status: true,
+              sentToday: true,
+              dailyLimit: true,
+              lastVerifiedAt: true,
             },
           },
           _count: {
@@ -216,12 +226,15 @@ export class AdminController {
           mustChangePassword: true,
           createdAt: true,
           lastLoginAt: true,
-          gmailConnection: {
+          mailboxes: {
             select: {
-              gmailAddress: true,
-              connected: true,
-              tokenVersion: true,
-              updatedAt: true,
+              id: true,
+              label: true,
+              fromEmail: true,
+              status: true,
+              sentToday: true,
+              dailyLimit: true,
+              lastVerifiedAt: true,
             },
           },
           _count: {
@@ -410,13 +423,14 @@ export class AdminController {
   }
 
   /**
-   * Monitored Gmail Accounts across platform
-   * GET /api/admin/gmail-accounts
+   * Monitored SMTP Mailboxes across platform (never exposes encryptedPassword, iv, or authTag)
+   * GET /api/admin/mailboxes
    */
-  public static async listGmailAccounts(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+  public static async listMailboxes(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const connections = await prisma.gmailConnection.findMany({
-        include: {
+      const mailboxes = await prisma.mailbox.findMany({
+        select: {
+          ...SAFE_MAILBOX_SELECT,
           user: {
             select: {
               id: true,
@@ -429,20 +443,65 @@ export class AdminController {
         orderBy: { updatedAt: 'desc' },
       });
 
-      // Safe view: never exposes encryptedRefreshToken, iv, or authTag to admin!
-      const safeConnections = connections.map((c) => ({
-        id: c.id,
-        userId: c.userId,
-        employeeName: c.user.fullName,
-        employeeLoginEmail: c.user.email,
-        employeeStatus: c.user.status,
-        gmailAddress: c.gmailAddress,
-        connected: c.connected,
-        tokenVersion: c.tokenVersion,
-        lastVerified: c.updatedAt,
-      }));
+      const safeMailboxes = mailboxes.map((m) => {
+        const { user, ...mailboxFields } = m;
+        const sanitized = sanitizeMailboxOutput(mailboxFields);
+        return {
+          ...sanitized,
+          employeeName: user.fullName,
+          employeeLoginEmail: user.email,
+          employeeStatus: user.status,
+        };
+      });
 
-      res.json(safeConnections);
+      res.json(safeMailboxes);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Admin override for mailbox hard daily cap
+   * PATCH /api/admin/mailboxes/:id/daily-limit
+   */
+  public static async overrideMailboxDailyLimit(
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const schema = z.object({
+        dailyLimit: z.coerce.number().int().min(1).max(10000),
+        adminMaxDailyLimitOverride: z.coerce.number().int().min(1).max(10000).nullable().optional(),
+      });
+      const validated = schema.parse(req.body);
+
+      const updated = await prisma.mailbox.update({
+        where: { id },
+        data: {
+          dailyLimit: validated.dailyLimit,
+          adminMaxDailyLimitOverride:
+            validated.adminMaxDailyLimitOverride !== undefined
+              ? validated.adminMaxDailyLimitOverride
+              : validated.dailyLimit,
+        },
+        select: SAFE_MAILBOX_SELECT,
+      });
+
+      await logAudit({
+        actorUserId: req.user!.id,
+        action: 'ADMIN_MAILBOX_LIMIT_OVERRIDE',
+        targetUserId: updated.userId,
+        metadata: {
+          mailboxId: updated.id,
+          dailyLimit: updated.dailyLimit,
+          adminMaxDailyLimitOverride: updated.adminMaxDailyLimitOverride,
+        },
+        req,
+      });
+
+      res.json({ mailbox: sanitizeMailboxOutput(updated) });
     } catch (error) {
       next(error);
     }

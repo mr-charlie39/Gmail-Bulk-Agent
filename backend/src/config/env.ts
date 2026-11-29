@@ -14,23 +14,22 @@ const envSchema = z
     SERVE_STATIC: z.enum(['true', 'false']).optional(),
 
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-
-    GOOGLE_CLIENT_ID: z.string().min(1, 'GOOGLE_CLIENT_ID is required'),
-    GOOGLE_CLIENT_SECRET: z.string().min(1, 'GOOGLE_CLIENT_SECRET is required'),
-    GOOGLE_REDIRECT_URI: z.string().default('http://localhost:5000/api/auth/google/callback'),
-    GOOGLE_SCOPES: z
-      .string()
-      .default(
-        'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile'
-      ),
+    QUEUE_DATABASE_URL: z.string().optional(),
 
     PYTHON_PATH: z.string().default('python'),
 
     TOKEN_ENCRYPTION_KEY: z.string().min(32, 'TOKEN_ENCRYPTION_KEY must be at least 32 characters'),
+    TOKEN_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
+    TOKEN_ENCRYPTION_KEY_PREVIOUS: z.string().min(32).optional(),
     JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
+    UNSUBSCRIBE_TOKEN_SECRET: z.string().optional(),
 
-    REDIS_HOST: z.string().default('localhost'),
-    REDIS_PORT: z.string().default('6379'),
+    IMAP_POLL_INTERVAL_SECONDS: z.coerce.number().int().min(30).default(120),
+
+    ATTACHMENTS_ENABLED: z.enum(['true', 'false']).optional().default('false'),
+    SUPABASE_URL: z.string().optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+    SUPABASE_STORAGE_BUCKET: z.string().optional().default('email-attachments'),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && !data.FRONTEND_URL && !data.ALLOWED_ORIGINS) {
@@ -40,10 +39,26 @@ const envSchema = z
         message: 'FRONTEND_URL or ALLOWED_ORIGINS must be set in production',
       });
     }
+    if (
+      data.NODE_ENV === 'production' &&
+      (!data.UNSUBSCRIBE_TOKEN_SECRET || data.UNSUBSCRIBE_TOKEN_SECRET.length < 16)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['UNSUBSCRIBE_TOKEN_SECRET'],
+        message: 'UNSUBSCRIBE_TOKEN_SECRET (at least 16 characters) is required in production',
+      });
+    }
   })
   .transform((data) => ({
     ...data,
     FRONTEND_URL: data.FRONTEND_URL || 'http://localhost:5173',
+    PUBLIC_API_URL: data.PUBLIC_API_URL || `http://localhost:${data.PORT}`,
+    PUBLIC_APP_URL: data.PUBLIC_APP_URL || data.FRONTEND_URL || 'http://localhost:5173',
+    UNSUBSCRIBE_TOKEN_SECRET:
+      data.UNSUBSCRIBE_TOKEN_SECRET && data.UNSUBSCRIBE_TOKEN_SECRET.length >= 16
+        ? data.UNSUBSCRIBE_TOKEN_SECRET
+        : `${data.JWT_SECRET}_dev_unsubscribe_fallback`,
   }));
 
 export type AppEnv = z.infer<typeof envSchema>;

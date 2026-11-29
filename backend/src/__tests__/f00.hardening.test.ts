@@ -12,10 +12,9 @@ test('F00 A-4: parseEnv rejects missing required env vars without leaking values
     () =>
       parseEnv({
         NODE_ENV: 'production',
-        GOOGLE_CLIENT_ID: 'cid',
-        GOOGLE_CLIENT_SECRET: 'csec',
         TOKEN_ENCRYPTION_KEY: 'a'.repeat(32),
         JWT_SECRET: 'b'.repeat(16),
+        UNSUBSCRIBE_TOKEN_SECRET: 'c'.repeat(16),
       }),
     /DATABASE_URL/
   );
@@ -25,12 +24,23 @@ test('F00 A-4: parseEnv rejects missing required env vars without leaking values
       parseEnv({
         NODE_ENV: 'production',
         DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
-        GOOGLE_CLIENT_ID: 'cid',
-        GOOGLE_CLIENT_SECRET: 'csec',
+        TOKEN_ENCRYPTION_KEY: 'a'.repeat(32),
+        JWT_SECRET: 'b'.repeat(16),
+        UNSUBSCRIBE_TOKEN_SECRET: 'c'.repeat(16),
+      }),
+    /FRONTEND_URL or ALLOWED_ORIGINS must be set in production/
+  );
+
+  assert.throws(
+    () =>
+      parseEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
+        FRONTEND_URL: 'https://app.example.com',
         TOKEN_ENCRYPTION_KEY: 'a'.repeat(32),
         JWT_SECRET: 'b'.repeat(16),
       }),
-    /FRONTEND_URL or ALLOWED_ORIGINS must be set in production/
+    /UNSUBSCRIBE_TOKEN_SECRET/
   );
 });
 

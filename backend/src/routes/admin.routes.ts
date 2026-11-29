@@ -22,7 +22,8 @@ router.post('/users/:id/reset-password', AdminController.resetUserPassword);
 router.delete('/users/:id', AdminController.deleteUser);
 
 // Platform Monitoring
-router.get('/gmail-accounts', AdminController.listGmailAccounts);
+router.get('/mailboxes', AdminController.listMailboxes);
+router.patch('/mailboxes/:id/daily-limit', AdminController.overrideMailboxDailyLimit);
 router.get('/campaigns', AdminController.listAllCampaigns);
 router.get('/audit-logs', AdminController.getAuditLogs);
 

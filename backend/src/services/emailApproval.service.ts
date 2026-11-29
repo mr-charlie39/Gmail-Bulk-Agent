@@ -1,7 +1,11 @@
 import { prisma } from '../config/db';
-import { GmailService } from './gmail.service';
+import { EmailQueueService } from './emailQueue.service';
 import { logger } from '../utils/logger';
 import { logAudit } from '../utils/auditLogger';
+import { AppError } from '../utils/appError';
+import { escapeHtmlText, stripHeaderControlChars } from '../utils/bulkComposer';
+
+const APPROVABLE_STATUSES = ['PENDING_APPROVAL', 'DRAFT', 'QUALITY_CHECKED'];
 
 export class EmailApprovalService {
   /**
@@ -12,18 +16,46 @@ export class EmailApprovalService {
       where: {
         userId,
         OR: [
-          { approvalStatus: { in: ['PENDING_APPROVAL', 'DRAFT', 'QUALITY_CHECKED'] } },
-          { status: { in: ['PENDING_APPROVAL', 'DRAFT', 'QUALITY_CHECKED'] } },
+          { approvalStatus: { in: APPROVABLE_STATUSES } },
+          { status: { in: APPROVABLE_STATUSES } },
         ],
         NOT: {
-          approvalStatus: { in: ['APPROVED', 'GMAIL_ACCEPTED', 'SENT', 'REJECTED'] },
+          approvalStatus: {
+            in: ['APPROVED', 'QUEUED', 'SENDING', 'SMTP_ACCEPTED', 'SENT', 'REJECTED', 'FAILED'],
+          },
         },
       },
       include: {
         recipient: true,
         campaign: true,
+        attachments: { include: { attachment: true } },
       },
       orderBy: { createdAt: 'desc' },
+    });
+
+    return list.map((item) => ({
+      ...item,
+      bodyText: item.body || '',
+    }));
+  }
+
+  /**
+   * Retrieves full approval & send queue (including APPROVED, QUEUED, SENDING, SMTP_ACCEPTED, FAILED)
+   * optionally filtered by campaignId.
+   */
+  public static async getQueue(userId: string, campaignId?: string) {
+    const where: Record<string, any> = { userId };
+    if (campaignId) where.campaignId = campaignId;
+
+    const list = await prisma.generatedEmail.findMany({
+      where,
+      include: {
+        recipient: true,
+        campaign: true,
+        attachments: { include: { attachment: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
     });
 
     return list.map((item) => ({
@@ -45,29 +77,48 @@ export class EmailApprovalService {
     });
 
     if (!email || email.userId !== userId) {
-      throw new Error('Tenant Violation: Email draft not found or unauthorized access.');
+      throw new AppError('Email draft not found or unauthorized access.', 404, 'TENANT_VIOLATION');
     }
 
-    if (email.approvalStatus === 'SENT' || email.approvalStatus === 'GMAIL_ACCEPTED') {
-      throw new Error('Cannot edit an email that has already been dispatched.');
+    if (
+      email.status === 'SENT' ||
+      email.status === 'SMTP_ACCEPTED' ||
+      email.status === 'QUEUED' ||
+      email.status === 'SENDING'
+    ) {
+      throw new AppError(
+        'Cannot edit an email that is queued, sending, or already accepted by mail server.',
+        400,
+        'VALIDATION_ERROR'
+      );
     }
 
+    const newSubject =
+      updates.subject !== undefined ? stripHeaderControlChars(updates.subject) : email.subject;
     const newBody = updates.bodyText !== undefined ? updates.bodyText : email.body;
     const newHtml =
       updates.bodyHtml !== undefined
         ? updates.bodyHtml
-        : `<div>${newBody.replace(/\n\n/g, '<br/><br/>').replace(/\n/g, '<br/>')}</div>`;
+        : `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.6; color: #222222;"><p>${escapeHtmlText(newBody)
+            .replace(/\r\n/g, '\n')
+            .replace(/\n\n+/g, '</p><p>')
+            .replace(/\n/g, '<br/>')}</p></div>`;
 
     const updated = await prisma.generatedEmail.update({
       where: { id: emailId },
       data: {
-        subject: updates.subject !== undefined ? updates.subject : email.subject,
+        subject: newSubject,
         body: newBody,
         bodyHtml: newHtml,
+        editedManually: true,
         approvalStatus: 'PENDING_APPROVAL',
         status: 'PENDING_APPROVAL',
       },
-      include: { recipient: true, campaign: true },
+      include: {
+        recipient: true,
+        campaign: true,
+        attachments: { include: { attachment: true } },
+      },
     });
 
     return {
@@ -77,7 +128,7 @@ export class EmailApprovalService {
   }
 
   /**
-   * Approve a single draft. Optionally trigger immediate send if requested.
+   * Approve a single draft. Optionally enqueue for sending if requested.
    */
   public static async approveEmail(
     emailId: string,
@@ -89,7 +140,11 @@ export class EmailApprovalService {
     });
 
     if (!email || email.userId !== userId) {
-      throw new Error('Tenant Violation: Email draft not found or unauthorized access.');
+      throw new AppError('Email draft not found or unauthorized access.', 404, 'TENANT_VIOLATION');
+    }
+
+    if (['QUEUED', 'SENDING', 'SMTP_ACCEPTED', 'SENT'].includes(email.status)) {
+      throw new AppError(`Email is already in state "${email.status}".`, 400, 'VALIDATION_ERROR');
     }
 
     const updated = await prisma.generatedEmail.update({
@@ -111,12 +166,20 @@ export class EmailApprovalService {
     logger.info(`Email ${emailId} approved by user ${userId}.`);
 
     if (options.sendImmediately) {
-      return GmailService.sendApprovedEmail(emailId, userId);
+      const enqueueResult = await EmailQueueService.enqueueApprovedEmails(userId, [emailId]);
+      return {
+        ...updated,
+        bodyText: updated.body,
+        status: enqueueResult.queuedCount > 0 ? 'QUEUED' : updated.status,
+        queued: enqueueResult.queuedCount > 0,
+        enqueueResult,
+      };
     }
 
     return {
       ...updated,
       bodyText: updated.body,
+      queued: false,
     };
   }
 
@@ -129,7 +192,7 @@ export class EmailApprovalService {
     });
 
     if (!email || email.userId !== userId) {
-      throw new Error('Tenant Violation: Email draft not found or unauthorized access.');
+      throw new AppError('Email draft not found or unauthorized access.', 404, 'TENANT_VIOLATION');
     }
 
     const updated = await prisma.generatedEmail.update({
@@ -155,22 +218,124 @@ export class EmailApprovalService {
   }
 
   /**
-   * Batch approve multiple drafts for a user
+   * Retry a FAILED email by returning it to APPROVED and re-enqueueing it.
+   */
+  public static async retryFailedEmail(emailId: string, userId: string) {
+    const email = await prisma.generatedEmail.findUnique({
+      where: { id: emailId },
+    });
+
+    if (!email || email.userId !== userId) {
+      throw new AppError('Email not found or unauthorized access.', 404, 'TENANT_VIOLATION');
+    }
+
+    const isStaleSending =
+      email.status === 'SENDING' &&
+      (!email.sendingStartedAt || Date.now() - email.sendingStartedAt.getTime() > 2 * 60 * 1000);
+
+    if (email.status !== 'FAILED' && !isStaleSending) {
+      throw new AppError(
+        `Only FAILED or stale SENDING emails can be retried (current: ${email.status}).`,
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+
+    await prisma.generatedEmail.update({
+      where: { id: emailId },
+      data: {
+        status: 'APPROVED',
+        approvalStatus: 'APPROVED',
+        errorMessage: null,
+      },
+    });
+
+    const enqueueResult = await EmailQueueService.enqueueApprovedEmails(userId, [emailId]);
+    return {
+      success: enqueueResult.queuedCount > 0,
+      status: enqueueResult.queuedCount > 0 ? 'QUEUED' : 'APPROVED',
+      enqueueResult,
+    };
+  }
+
+  /**
+   * Batch approve multiple drafts for a user and optionally enqueue them immediately.
    */
   public static async batchApprove(
     emailIds: string[],
     userId: string,
     options: { sendImmediately?: boolean } = {}
   ) {
-    const results = [];
-    for (const id of emailIds) {
-      try {
-        const res = await this.approveEmail(id, userId, options);
-        results.push({ emailId: id, success: true, result: res });
-      } catch (err: any) {
-        results.push({ emailId: id, success: false, error: err.message });
-      }
+    const uniqueIds = Array.from(new Set(emailIds.filter((id) => typeof id === 'string' && id.trim())));
+    if (uniqueIds.length === 0) {
+      return {
+        totalRequested: 0,
+        approvedCount: 0,
+        queuedCount: 0,
+        skippedCount: 0,
+        queuedIds: [],
+      };
     }
-    return results;
+
+    const eligible = await prisma.generatedEmail.findMany({
+      where: {
+        id: { in: uniqueIds },
+        userId,
+        status: { in: APPROVABLE_STATUSES },
+      },
+      select: { id: true },
+    });
+
+    const eligibleIds = eligible.map((e) => e.id);
+    if (eligibleIds.length === 0) {
+      return {
+        totalRequested: uniqueIds.length,
+        approvedCount: 0,
+        queuedCount: 0,
+        skippedCount: uniqueIds.length,
+        queuedIds: [],
+      };
+    }
+
+    const approvedAt = new Date();
+    const approveRes = await prisma.generatedEmail.updateMany({
+      where: {
+        id: { in: eligibleIds },
+        userId,
+        status: { in: APPROVABLE_STATUSES },
+      },
+      data: {
+        status: 'APPROVED',
+        approvalStatus: 'APPROVED',
+        approvedAt,
+      },
+    });
+
+    await logAudit({
+      actorUserId: userId,
+      action: 'EMAILS_BATCH_APPROVED',
+      targetUserId: userId,
+      metadata: {
+        count: approveRes.count,
+        sendImmediately: Boolean(options.sendImmediately),
+      },
+    });
+
+    if (options.sendImmediately) {
+      const enqueueResult = await EmailQueueService.enqueueApprovedEmails(userId, eligibleIds);
+      return {
+        ...enqueueResult,
+        totalRequested: uniqueIds.length,
+        approvedCount: approveRes.count,
+      };
+    }
+
+    return {
+      totalRequested: uniqueIds.length,
+      approvedCount: approveRes.count,
+      queuedCount: 0,
+      skippedCount: uniqueIds.length - approveRes.count,
+      queuedIds: [],
+    };
   }
 }

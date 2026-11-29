@@ -1,12 +1,17 @@
 import axios from 'axios';
 import {
   AdminDashboardStats,
-  AdminGmailAccount,
+  AdminMailbox,
   AdminUserListItem,
   AdminCampaignOverview,
   AuditLog,
+  DnsCheckResult,
+  Mailbox,
+  MailboxPreset,
+  SendProgressSummary,
   User,
   UserProfile,
+  EmailMessage,
   EmailTemplate,
   SlopMonsterResult,
 } from '../types';
@@ -32,14 +37,24 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Response interceptor to handle 401 unauthorized
+// Response interceptor to handle 401 unauthorized and attach clear server error+code
+export function extractApiError(error: any, fallback = 'Request failed'): string {
+  const data = error?.response?.data;
+  if (data && typeof data === 'object') {
+    const code = typeof data.code === 'string' && data.code ? `[${data.code}] ` : '';
+    const msg = typeof data.error === 'string' && data.error ? data.error : null;
+    if (msg) return `${code}${msg}`;
+  }
+  return error?.userMessage || error?.message || fallback;
+}
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 && !window.location.pathname.includes('/login')) {
-      // Clear token and let UI handle redirect
       localStorage.removeItem('access_token');
     }
+    error.userMessage = extractApiError(error);
     return Promise.reject(error);
   }
 );
@@ -104,8 +119,15 @@ export const adminApi = {
     const res = await api.delete(`/admin/users/${id}`);
     return res.data;
   },
-  listGmailAccounts: async (): Promise<AdminGmailAccount[]> => {
-    const res = await api.get('/admin/gmail-accounts');
+  listMailboxes: async (): Promise<AdminMailbox[]> => {
+    const res = await api.get('/admin/mailboxes');
+    return res.data;
+  },
+  overrideMailboxDailyLimit: async (
+    id: string,
+    data: { dailyLimit: number; adminMaxDailyLimitOverride?: number | null }
+  ): Promise<{ mailbox: Mailbox }> => {
+    const res = await api.patch(`/admin/mailboxes/${id}/daily-limit`, data);
     return res.data;
   },
   getAuditLogs: async (params?: { limit?: number; action?: string }): Promise<AuditLog[]> => {
@@ -121,30 +143,40 @@ export const adminApi = {
 // ----------------- User Workspace API -----------------
 export const userApi = {
   getDashboard: () => api.get('/user/dashboard').then((r) => r.data),
+  getSendReadiness: () => api.get('/user/send-readiness').then((r) => r.data),
+  processSendQueue: (limit = 5) =>
+    api.post('/user/send/process', { limit }).then((r) => r.data),
   sendCampaignEmails: (campaignId: string) =>
     api.post(`/user/campaigns/${campaignId}/send`).then((r) => r.data),
+  getCampaignProgress: (campaignId: string): Promise<SendProgressSummary> =>
+    api.get(`/user/campaigns/${campaignId}/progress`).then((r) => r.data),
 };
 
-// ----------------- Google Gmail OAuth API -----------------
-export const googleAuthApi = {
-  getStatus: () => api.get('/auth/google/status').then((r) => r.data),
-  initiateAuth: async () => {
-    try {
-      const res = await api.get('/auth/google?format=json');
-      if (res.data?.authUrl) {
-        window.location.href = res.data.authUrl;
-        return;
-      }
-    } catch {
-      // Fallback with token in query param
-      const token = localStorage.getItem('access_token');
-      const fallbackUrl = token
-        ? `${API_BASE}/auth/google?token=${encodeURIComponent(token)}`
-        : `${API_BASE}/auth/google`;
-      window.location.href = fallbackUrl;
-    }
-  },
-  disconnect: () => api.post('/auth/google/disconnect').then((r) => r.data),
+// ----------------- SMTP Mailboxes API -----------------
+export const mailboxApi = {
+  getPresets: (): Promise<MailboxPreset[]> =>
+    api.get('/user/mailboxes/presets').then((r) => r.data),
+  list: (): Promise<Mailbox[]> =>
+    api.get('/user/mailboxes').then((r) => r.data),
+  create: (data: any): Promise<{
+    mailbox: Mailbox;
+    verification: { verified: boolean; error: string | null };
+    dnsCheck: DnsCheckResult;
+  }> => api.post('/user/mailboxes', data).then((r) => r.data),
+  update: (id: string, data: any): Promise<{ mailbox: Mailbox }> =>
+    api.put(`/user/mailboxes/${id}`, data).then((r) => r.data),
+  remove: (id: string): Promise<{ success: boolean }> =>
+    api.delete(`/user/mailboxes/${id}`).then((r) => r.data),
+  pause: (id: string): Promise<{ mailbox: Mailbox }> =>
+    api.post(`/user/mailboxes/${id}/pause`).then((r) => r.data),
+  resume: (id: string): Promise<{ mailbox: Mailbox }> =>
+    api.post(`/user/mailboxes/${id}/resume`).then((r) => r.data),
+  test: (id: string): Promise<{
+    success: boolean;
+    error: string | null;
+    mailbox: Mailbox;
+    dnsCheck: DnsCheckResult;
+  }> => api.post(`/user/mailboxes/${id}/test`).then((r) => r.data),
 };
 
 // ----------------- Analytics API -----------------
@@ -155,23 +187,46 @@ export const analyticsApi = {
 // ----------------- Approval Workflow API -----------------
 export const approvalApi = {
   getPending: () => api.get('/approval/pending').then((r) => r.data),
+  getQueue: (campaignId?: string): Promise<EmailMessage[]> =>
+    api
+      .get('/user/approvals/queue', { params: campaignId ? { campaignId } : undefined })
+      .then((r) => r.data),
   updateDraft: (id: string, data: { subject?: string; bodyText?: string }) =>
     api.put(`/approval/${id}/update`, data).then((r) => r.data),
   approve: (id: string, sendImmediately = true) =>
     api.post(`/approval/${id}/approve`, { sendImmediately }).then((r) => r.data),
   reject: (id: string, reason?: string) =>
     api.post(`/approval/${id}/reject`, { reason }).then((r) => r.data),
+  retry: (id: string) =>
+    api.post(`/user/approvals/${id}/retry`).then((r) => r.data),
   batchApprove: (emailIds: string[], sendImmediately = true) =>
     api.post('/approval/batch-approve', { emailIds, sendImmediately }).then((r) => r.data),
 };
 
-// ----------------- Sending Execution API -----------------
+// ----------------- Sending Execution & Progress API -----------------
 export const emailApi = {
   send: (id: string) => api.post(`/emails/send/${id}`).then((r) => r.data),
   batchSend: (emailIds: string[]) => api.post('/emails/batch-send', { emailIds }).then((r) => r.data),
+  getProgress: (campaignId?: string): Promise<SendProgressSummary> =>
+    api.get('/emails/progress', { params: campaignId ? { campaignId } : undefined }).then((r) => r.data),
 };
 
-// ----------------- AI Generation API -----------------
+// ----------------- Follow-Ups API -----------------
+export const followUpApi = {
+  list: (campaignId?: string) =>
+    api.get('/user/follow-ups', { params: campaignId ? { campaignId } : undefined }).then((r) => r.data),
+  schedule: (data: {
+    campaignId?: string;
+    recipientId: string;
+    subject?: string;
+    body?: string;
+    promptTemplate?: string;
+    delayDays: number;
+  }) => api.post('/user/follow-ups', data).then((r) => r.data),
+  cancel: (id: string) => api.delete(`/user/follow-ups/${id}`).then((r) => r.data),
+};
+
+// ----------------- Deterministic Draft Generation API -----------------
 export const aiApi = {
   generate: (params: { recipientId: string; campaignId?: string; customInstructions?: string }) =>
     api.post('/ai/generate', params).then((r) => r.data),
@@ -184,6 +239,8 @@ export const recipientApi = {
   list: (search?: string, category?: string) =>
     api.get('/recipients', { params: { search, category } }).then((r) => r.data),
   create: (data: any) => api.post('/recipients', data).then((r) => r.data),
+  update: (id: string, data: { name?: string | null; company?: string | null; website?: string | null; category?: string }) =>
+    api.patch(`/user/recipients/${id}`, data).then((r) => r.data),
   batchCreate: (recipients: any[]) => api.post('/recipients/batch', { recipients }).then((r) => r.data),
   delete: (id: string) => api.delete(`/recipients/${id}`).then((r) => r.data),
 };
@@ -195,6 +252,9 @@ export const campaignApi = {
   create: (data: any) => api.post('/campaigns', data).then((r) => r.data),
   update: (id: string, data: any) => api.put(`/campaigns/${id}`, data).then((r) => r.data),
   delete: (id: string) => api.delete(`/campaigns/${id}`).then((r) => r.data),
+  send: (id: string) => api.post(`/campaigns/${id}/send`).then((r) => r.data),
+  getProgress: (id: string): Promise<SendProgressSummary> =>
+    api.get(`/campaigns/${id}/progress`).then((r) => r.data),
 };
 
 // ----------------- History API -----------------
@@ -232,4 +292,21 @@ export const composerApi = {
     api.put(`/composer/drafts/${id}`, data).then((r) => r.data),
   approveDraft: (id: string, sendImmediately = false): Promise<any> =>
     api.post(`/composer/drafts/${id}/approve`, { sendImmediately }).then((r) => r.data),
+  bulkCreate: (params: {
+    clientRequestId: string;
+    concern: string;
+    bodyTemplate: string;
+    recipientIds: string[];
+    attachmentIds?: string[];
+  }) => api.post('/user/composer/bulk-create', params).then((r) => r.data),
+};
+
+// ----------------- Optional Attachments API -----------------
+export const attachmentApi = {
+  getConfig: () => api.get('/user/attachments/config').then((r) => r.data),
+  signUpload: (data: { filename: string; mimeType: string; size: number }) =>
+    api.post('/user/attachments/sign-upload', data).then((r) => r.data),
+  finalize: (data: { storagePath: string; filename: string; mimeType: string }) =>
+    api.post('/user/attachments/finalize', data).then((r) => r.data),
+  remove: (id: string) => api.delete(`/user/attachments/${id}`).then((r) => r.data),
 };

@@ -13,6 +13,16 @@ export class ApprovalController {
     }
   }
 
+  public static async getQueue(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const campaignId = typeof req.query.campaignId === 'string' ? req.query.campaignId : undefined;
+      const list = await EmailApprovalService.getQueue(req.user!.id, campaignId);
+      res.json(list);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async updateDraft(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = req.params.id as string;
@@ -48,6 +58,16 @@ export class ApprovalController {
     }
   }
 
+  public static async retry(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const result = await EmailApprovalService.retryFailedEmail(id, req.user!.id);
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async batchApprove(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { emailIds, sendImmediately } = req.body;
@@ -55,10 +75,10 @@ export class ApprovalController {
         res.status(400).json({ error: 'emailIds array is required' });
         return;
       }
-      const results = await EmailApprovalService.batchApprove(emailIds, req.user!.id, {
+      const result = await EmailApprovalService.batchApprove(emailIds, req.user!.id, {
         sendImmediately: Boolean(sendImmediately),
       });
-      res.json({ results });
+      res.json(result);
     } catch (error) {
       next(error);
     }

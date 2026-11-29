@@ -17,11 +17,12 @@ import { Recipients } from './pages/Recipients';
 import { History } from './pages/History';
 import { Suppression } from './pages/Suppression';
 import { Settings } from './pages/Settings';
+import { Mailboxes } from './pages/Mailboxes';
 
 // Admin Pages
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { AdminUsers } from './pages/admin/AdminUsers';
-import { AdminGmailAccounts } from './pages/admin/AdminGmailAccounts';
+import { AdminMailboxes } from './pages/admin/AdminMailboxes';
 import { AdminCampaigns } from './pages/admin/AdminCampaigns';
 import { AdminAuditLogs } from './pages/admin/AdminAuditLogs';
 import { AdminSettings } from './pages/admin/AdminSettings';
@@ -129,10 +130,10 @@ export const AppContent: React.FC = () => {
         }
       />
       <Route
-        path="/admin/gmail-accounts"
+        path="/admin/mailboxes"
         element={
           <AdminRoute>
-            <AdminGmailAccounts />
+            <AdminMailboxes />
           </AdminRoute>
         }
       />
@@ -219,6 +220,14 @@ export const AppContent: React.FC = () => {
         }
       />
       <Route
+        path="/user/mailboxes"
+        element={
+          <UserRoute>
+            <Mailboxes />
+          </UserRoute>
+        }
+      />
+      <Route
         path="/user/settings"
         element={
           <UserRoute>
@@ -273,6 +282,14 @@ export const AppContent: React.FC = () => {
         element={
           <UserRoute>
             <Suppression />
+          </UserRoute>
+        }
+      />
+      <Route
+        path="/mailboxes"
+        element={
+          <UserRoute>
+            <Mailboxes />
           </UserRoute>
         }
       />

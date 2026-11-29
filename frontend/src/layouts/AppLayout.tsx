@@ -12,13 +12,13 @@ import {
   ShieldAlert,
   Settings,
   Mail,
-  ExternalLink,
   ShieldCheck,
   AlertCircle,
   LogOut,
-  User as UserIcon,
+  Inbox,
 } from 'lucide-react';
-import { googleAuthApi, approvalApi } from '../services/api';
+import { mailboxApi, approvalApi } from '../services/api';
+import { Mailbox } from '../types';
 import { PasswordChangeModal } from '../components/PasswordChangeModal';
 
 interface AppLayoutProps {
@@ -35,9 +35,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
     navigate('/login');
   };
 
-  const { data: googleStatus } = useQuery({
-    queryKey: ['googleStatus'],
-    queryFn: googleAuthApi.getStatus,
+  const { data: mailboxes = [] } = useQuery<Mailbox[]>({
+    queryKey: ['mailboxesList'],
+    queryFn: mailboxApi.list,
     refetchInterval: 15000,
   });
 
@@ -48,6 +48,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   });
 
   const pendingCount = pendingList?.length || 0;
+  const activeMailboxes = mailboxes.filter((m) => m.status === 'ACTIVE');
+  const totalSentToday = activeMailboxes.reduce((sum, m) => sum + (m.sentToday || 0), 0);
+  const totalDailyCap = activeMailboxes.reduce((sum, m) => sum + (m.effectiveDailyLimit || m.dailyLimit), 0);
 
   const navItems = [
     { label: 'Overview', path: '/user/dashboard', icon: LayoutDashboard },
@@ -59,11 +62,18 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       badgeColor: 'bg-amber-500 text-slate-950',
     },
     { label: 'My Campaigns', path: '/user/campaigns', icon: Send },
-    { label: 'AI Email Studio', path: '/user/ai-studio', icon: Sparkles },
+    { label: 'Email Studio', path: '/user/ai-studio', icon: Sparkles },
     { label: 'My Recipients', path: '/user/recipients', icon: Users },
     { label: 'Sending History', path: '/user/history', icon: History },
     { label: 'Suppression List', path: '/user/suppression', icon: ShieldAlert },
-    { label: 'Gmail & Profile', path: '/user/settings', icon: Settings },
+    {
+      label: 'Mailboxes',
+      path: '/user/mailboxes',
+      icon: Inbox,
+      badge: mailboxes.length > 0 ? `${activeMailboxes.length}/${mailboxes.length}` : null,
+      badgeColor: activeMailboxes.length > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300',
+    },
+    { label: 'Profile & Settings', path: '/user/settings', icon: Settings },
   ];
 
   return (
@@ -73,7 +83,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       {/* Sidebar */}
       <aside className="w-64 border-r border-slate-800/80 bg-slate-900/60 backdrop-blur-xl flex flex-col justify-between shrink-0">
         <div>
-          {/* Brand header */}
           <div className="p-6 border-b border-slate-800/60 flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-brand-500/20">
               <Mail className="h-5 w-5 text-white" />
@@ -89,7 +98,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
             </div>
           </div>
 
-          {/* Navigation Links */}
           <nav className="p-3 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -111,7 +119,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
                     <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
                     <span>{item.label}</span>
                   </div>
-                  {item.badge !== null && (
+                  {item.badge !== null && item.badge !== undefined && (
                     <span
                       className={`text-xs font-bold px-2 py-0.5 rounded-full ${item.badgeColor || 'bg-brand-500 text-white'}`}
                     >
@@ -124,48 +132,47 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
           </nav>
         </div>
 
-        {/* Sidebar Footer — Gmail Security Status & User Card */}
+        {/* Sidebar Footer — SMTP Mailboxes Summary */}
         <div className="p-4 border-t border-slate-800/60 bg-slate-900/40 space-y-3">
-          <div className="bg-slate-800/40 border border-slate-800 rounded-xl p-3.5 space-y-2">
+          <Link
+            to="/user/mailboxes"
+            className="block bg-slate-800/40 hover:bg-slate-800/70 border border-slate-800 rounded-xl p-3.5 space-y-2 transition-colors"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                My Gmail Account
+                Sending Mailboxes
               </span>
               <span className="relative flex h-2 w-2">
-                {googleStatus?.isConnected ? (
-                  <>
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                  </>
+                {activeMailboxes.length > 0 ? (
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                 ) : (
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
                 )}
               </span>
             </div>
 
-            {googleStatus?.isConnected ? (
+            {activeMailboxes.length > 0 ? (
               <div>
-                <p className="text-xs font-mono text-slate-300 truncate" title={googleStatus.account?.email}>
-                  {googleStatus.account?.email}
+                <p className="text-xs font-mono text-slate-200 truncate">
+                  {activeMailboxes.length} active ({totalSentToday}/{totalDailyCap} today)
                 </p>
-                <p className="text-[10px] text-emerald-400 mt-0.5">OAuth 2.0 Active</p>
+                <p className="text-[10px] text-emerald-400 mt-0.5 truncate">
+                  {activeMailboxes[0].fromEmail}
+                  {activeMailboxes.length > 1 ? ` +${activeMailboxes.length - 1} more` : ''}
+                </p>
               </div>
             ) : (
               <div>
                 <p className="text-xs text-amber-300 flex items-center gap-1">
-                  <AlertCircle className="h-3 w-3" /> Not Connected
+                  <AlertCircle className="h-3 w-3" /> No active mailbox
                 </p>
-                <button
-                  onClick={() => googleAuthApi.initiateAuth()}
-                  className="mt-2 w-full text-xs font-semibold py-1.5 px-3 rounded-lg bg-brand-600 hover:bg-brand-500 text-white flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                >
-                  Connect Gmail
-                  <ExternalLink className="h-3 w-3" />
-                </button>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Click to configure SMTP credentials
+                </p>
               </div>
             )}
-          </div>
+          </Link>
 
           <button
             onClick={handleLogout}
@@ -179,32 +186,32 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Top Navbar */}
         <header className="h-16 border-b border-slate-800/80 bg-slate-900/40 backdrop-blur px-8 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-              <span>My Workspace</span>
-              <span>/</span>
-              <span className="text-slate-200 capitalize">
-                {location.pathname.replace('/user/', '').replace('/', '') || 'Overview'}
-              </span>
-            </div>
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
+            <span>My Workspace</span>
+            <span>/</span>
+            <span className="text-slate-200 capitalize">
+              {location.pathname.replace('/user/', '').replace('/', '') || 'Overview'}
+            </span>
           </div>
 
           <div className="flex items-center gap-4">
-            {googleStatus?.isConnected ? (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium">
+            {activeMailboxes.length > 0 ? (
+              <Link
+                to="/user/mailboxes"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium hover:bg-emerald-500/20 transition-colors"
+              >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                {googleStatus.account?.email}
-              </div>
+                {activeMailboxes.length} SMTP Mailbox{activeMailboxes.length > 1 ? 'es' : ''} Active
+              </Link>
             ) : (
-              <button
-                onClick={() => googleAuthApi.initiateAuth()}
+              <Link
+                to="/user/mailboxes"
                 className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium hover:bg-amber-500/20 transition-colors"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-                Authorize Gmail Account
-              </button>
+                Configure SMTP Mailbox
+              </Link>
             )}
 
             <div className="flex items-center gap-2.5 pl-2 border-l border-slate-800">
@@ -219,7 +226,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
           </div>
         </header>
 
-        {/* Page Content Viewport */}
         <main className="flex-1 overflow-y-auto p-8">{children}</main>
       </div>
     </div>

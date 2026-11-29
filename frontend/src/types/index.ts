@@ -1,5 +1,83 @@
 export type Role = 'ADMIN' | 'USER';
 export type AccountStatus = 'ACTIVE' | 'INACTIVE';
+export type MailboxStatus = 'ACTIVE' | 'PAUSED' | 'ERROR';
+
+export interface MailboxSummary {
+  id: string;
+  label: string;
+  fromEmail: string;
+  status: MailboxStatus;
+  sentToday: number;
+  dailyLimit: number;
+  effectiveDailyLimit?: number;
+  imapHost?: string | null;
+  imapConfigured?: boolean;
+  lastVerifiedAt?: string | null;
+  lastError?: string | null;
+}
+
+export interface Mailbox {
+  id: string;
+  userId: string;
+  label: string;
+  presetKey?: string | null;
+  fromEmail: string;
+  fromName?: string | null;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUsername: string;
+  keyVersion: number;
+  imapHost?: string | null;
+  imapPort?: number | null;
+  imapSecure: boolean;
+  imapConfigured: boolean;
+  dailyLimit: number;
+  effectiveDailyLimit: number;
+  hardMaxDailyCap: number;
+  sentToday: number;
+  windowStartedAt: string;
+  minDelaySeconds: number;
+  maxDelaySeconds: number;
+  sendWindowStart: number;
+  sendWindowEnd: number;
+  timezone: string;
+  nextSendAt?: string | null;
+  gradualRampEnabled: boolean;
+  rampStepPerDay: number;
+  adminMaxDailyLimitOverride?: number | null;
+  lastImapUid?: number | null;
+  lastImapCheckedAt?: string | null;
+  status: MailboxStatus;
+  lastError?: string | null;
+  lastVerifiedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MailboxPreset {
+  key: 'gmail_ssl' | 'gmail_starttls' | 'outlook' | 'zoho' | 'custom';
+  name: string;
+  description: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  imapHost: string;
+  imapPort: number;
+  imapSecure: boolean;
+  defaultDailyLimit: number;
+  hardMaxDailyCap: number;
+  isPersonalGmail: boolean;
+  helpNote?: string;
+}
+
+export interface DnsCheckResult {
+  domain: string;
+  spf: { found: boolean; record: string | null };
+  dmarc: { found: boolean; record: string | null };
+  dkim: { found: boolean; matchedSelectors: string[]; selectorsChecked: string[] };
+  warnings: string[];
+}
 
 export interface User {
   id: string;
@@ -10,12 +88,7 @@ export interface User {
   mustChangePassword: boolean;
   createdAt: string;
   lastLoginAt?: string | null;
-  gmailConnection?: {
-    gmailAddress: string;
-    connected: boolean;
-    tokenVersion?: number;
-    updatedAt: string;
-  } | null;
+  mailboxes?: MailboxSummary[];
 }
 
 export interface AdminUserListItem extends User {
@@ -31,10 +104,12 @@ export interface AdminDashboardStats {
   totalUsers: number;
   activeUsers: number;
   inactiveUsers: number;
-  connectedGmailAccounts: number;
+  activeMailboxes: number;
+  totalMailboxes: number;
   totalCampaigns: number;
   totalGenerated: number;
   totalSent: number;
+  totalQueued: number;
   totalFailed: number;
   pendingApprovals: number;
 }
@@ -55,16 +130,10 @@ export interface AuditLog {
   createdAt: string;
 }
 
-export interface AdminGmailAccount {
-  id: string;
-  userId: string;
+export interface AdminMailbox extends Mailbox {
   employeeName: string;
   employeeLoginEmail: string;
   employeeStatus: AccountStatus;
-  gmailAddress: string;
-  connected: boolean;
-  tokenVersion: number;
-  lastVerified: string;
 }
 
 export interface AdminCampaignOverview {
@@ -83,23 +152,17 @@ export interface AdminCampaignOverview {
   };
 }
 
-export interface GoogleConnectionStatus {
-  isConnected: boolean;
-  account: {
-    email: string;
-    scopes: string[];
-    lastVerified: string;
-  } | null;
-}
-
 export interface Recipient {
   id: string;
   email: string;
+  name?: string | null;
   firstName?: string;
   lastName?: string;
-  company?: string;
+  company?: string | null;
+  industry?: string | null;
+  website?: string | null;
   jobTitle?: string;
-  category?: string;
+  category?: string | null;
   customData?: Record<string, any>;
   status: string;
   createdAt: string;
@@ -120,25 +183,57 @@ export interface Campaign {
   };
 }
 
+export interface SendProgressSummary {
+  campaignId: string | null;
+  totalGenerated: number;
+  inFlight: number;
+  completed: number;
+  statusCounts: Record<string, number>;
+  sentCounts: Record<string, number>;
+  followUps: Record<string, number>;
+}
+
 export interface EmailMessage {
   id: string;
   campaignId?: string;
   campaign?: Campaign;
   recipientId: string;
   recipient: Recipient;
+  mailboxId?: string | null;
   subject: string;
   bodyHtml: string;
   bodyText: string;
-  status: 'DRAFT' | 'QUALITY_CHECKED' | 'APPROVED' | 'QUEUED' | 'GMAIL_ACCEPTED' | 'SENT' | 'FAILED' | 'BOUNCED' | 'CANCELLED' | 'PENDING_APPROVAL' | 'REJECTED';
+  status:
+    | 'DRAFT'
+    | 'QUALITY_CHECKED'
+    | 'APPROVED'
+    | 'QUEUED'
+    | 'SENDING'
+    | 'SMTP_ACCEPTED'
+    | 'SENT'
+    | 'FAILED'
+    | 'BOUNCED'
+    | 'REPLIED'
+    | 'CANCELLED'
+    | 'PENDING_APPROVAL'
+    | 'REJECTED';
   rejectionReason?: string;
   slopScore?: number;
   slopClean?: boolean;
   slopReport?: string;
-  gmailMessageId?: string;
-  gmailThreadId?: string;
+  messageId?: string;
+  threadId?: string;
   sentAt?: string;
+  repliedAt?: string;
+  bouncedAt?: string;
+  bounceReason?: string;
+  errorMessage?: string;
   approvedAt?: string;
   approvedBy?: string;
+  editedManually?: boolean;
+  attachments?: Array<{
+    attachment: AttachmentItem;
+  }>;
   errorLog?: string;
   createdAt: string;
   updatedAt: string;
@@ -148,6 +243,54 @@ export interface EmailMessage {
     metadata: any;
     timestamp: string;
   }[];
+}
+
+export interface AttachmentItem {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  storagePath: string;
+  createdAt: string;
+}
+
+export interface AttachmentConfig {
+  enabled: boolean;
+  maxFiles: number;
+  maxTotalBytes: number;
+  allowedExtensions: string[];
+  allowedMimeTypes: string[];
+}
+
+export interface SendReadiness {
+  ready: boolean;
+  mailboxConnected: boolean;
+  healthy: boolean;
+  activeMailboxCount: number;
+  totalMailboxCount: number;
+  primaryMailbox: {
+    id: string;
+    label: string;
+    email: string;
+    status: string;
+    lastError?: string | null;
+    sentToday: number;
+    dailyLimit: number;
+  } | null;
+  dailyCapRemaining: number;
+  approvedCount: number;
+  queuedCount: number;
+  code: string | null;
+  reason: string | null;
+}
+
+export interface BulkCreateResult {
+  campaign: Campaign;
+  createdCount: number;
+  skippedSuppressed: Array<{ id: string; email: string; company?: string | null }>;
+  skippedMissingCompany: Array<{ id: string; email: string }>;
+  idempotentReplay: boolean;
 }
 
 export interface UserProfile {
@@ -170,6 +313,7 @@ export interface UserProfile {
 
 export interface EmailTemplate {
   id: string;
+  key?: string;
   name: string;
   category: string;
   description?: string;
@@ -201,18 +345,25 @@ export interface AnalyticsOverview {
   kpis: {
     totalEmails: number;
     sent: number;
+    queued: number;
+    sending: number;
     pending: number;
     approved: number;
     rejected: number;
     failed: number;
+    bounced: number;
+    replied: number;
     totalRecipients: number;
     campaigns: number;
     approvalRate: number;
   };
-  googleConnection: {
-    connected: boolean;
-    email: string | null;
-    lastSynced?: string;
+  mailboxSummary: {
+    totalCount: number;
+    activeCount: number;
+    imapConfiguredCount: number;
+    totalSentToday: number;
+    totalDailyLimit: number;
+    mailboxes: MailboxSummary[];
   };
   recentActivity: EmailMessage[];
 }

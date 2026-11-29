@@ -75,10 +75,18 @@ async function runTestSuite() {
     // SUITE 1: Administrator Authentication & Seeding
     // -------------------------------------------------------------
     console.log('\x1b[1m[SUITE 1] Administrator Authentication & Seeding\x1b[0m');
-    const adminEmail = process.env.ADMIN_EMAIL;
+    const rawAdminEmail = process.env.ADMIN_EMAIL;
     const adminPassword = process.env.ADMIN_INITIAL_PASSWORD;
-    if (!adminEmail || !adminPassword) {
+    if (!rawAdminEmail || !adminPassword) {
       throw new Error('ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD must be set in environment to run RBAC suite');
+    }
+    const adminEmail = rawAdminEmail.trim().toLowerCase();
+
+    const adminRecord = await prisma.user.findUnique({ where: { email: adminEmail } });
+    if (!adminRecord) {
+      throw new Error(
+        `Seeded admin user "${adminEmail}" was not found in the database. Run "npm run prisma:seed" inside backend/ first.`
+      );
     }
 
     const adminLoginRes = await request(baseUrl, '/api/auth/login', {
@@ -89,7 +97,8 @@ async function runTestSuite() {
     assert(
       adminLoginRes.status === 200,
       'Initial admin authentication returns HTTP 200',
-      'SUITE 1'
+      'SUITE 1',
+      adminLoginRes.status !== 200 ? `Status ${adminLoginRes.status}: ${JSON.stringify(adminLoginRes.data)}` : undefined
     );
     assert(
       adminLoginRes.data?.user?.role === 'ADMIN',
@@ -103,16 +112,21 @@ async function runTestSuite() {
       'SUITE 1'
     );
 
+    if (adminLoginRes.status !== 200 || !adminLoginRes.data?.token) {
+      throw new Error(
+        `Admin login failed for "${adminEmail}" (HTTP ${adminLoginRes.status}). If this database already rotated the admin password away from ADMIN_INITIAL_PASSWORD, update ADMIN_INITIAL_PASSWORD or test against a fresh staging DB.`
+      );
+    }
+
     const adminToken = adminLoginRes.data?.token;
     const adminAuthHeader = { Authorization: `Bearer ${adminToken}` };
 
     // Test password hashing in DB
-    const adminRecord = await prisma.user.findUnique({ where: { email: adminEmail } });
     assert(
-      !!adminRecord?.passwordHash && adminRecord.passwordHash.startsWith('$2'),
+      !!adminRecord.passwordHash && adminRecord.passwordHash.startsWith('$2'),
       'Admin password stored as Bcrypt hash (never plaintext)',
       'SUITE 1',
-      `Hash prefix: ${adminRecord?.passwordHash.substring(0, 7)}`
+      `Hash prefix: ${adminRecord.passwordHash.substring(0, 7)}`
     );
 
     // -------------------------------------------------------------
@@ -376,10 +390,10 @@ async function runTestSuite() {
       method: 'GET',
       headers: userBAuthHeader,
     });
-    const userBRecipients = listRecipB.data as any[];
-    const seesRecipA = userBRecipients.some((r) => r.id === recipientAId);
+    const userBRecipients = Array.isArray(listRecipB.data) ? (listRecipB.data as any[]) : [];
+    const seesRecipA = Array.isArray(listRecipB.data) && userBRecipients.some((r) => r.id === recipientAId);
     assert(
-      !seesRecipA,
+      Array.isArray(listRecipB.data) && !seesRecipA,
       'Tenant Isolation: User B cannot see User A recipients',
       'SUITE 8'
     );
@@ -389,10 +403,10 @@ async function runTestSuite() {
       method: 'GET',
       headers: userBAuthHeader,
     });
-    const userBCampaigns = listCampB.data as any[];
-    const seesCampA = userBCampaigns.some((c) => c.id === campaignAId);
+    const userBCampaigns = Array.isArray(listCampB.data) ? (listCampB.data as any[]) : [];
+    const seesCampA = Array.isArray(listCampB.data) && userBCampaigns.some((c) => c.id === campaignAId);
     assert(
-      !seesCampA,
+      Array.isArray(listCampB.data) && !seesCampA,
       'Tenant Isolation: User B cannot see User A campaigns',
       'SUITE 8'
     );
@@ -439,21 +453,21 @@ async function runTestSuite() {
 
     assert(
       unauthorizedSendRes.status === 400,
-      'Unapproved draft cannot be dispatched via Gmail API (Returns HTTP 400)',
+      'Unapproved draft cannot be queued/dispatched (Returns HTTP 400)',
       'SUITE 9',
       `Response: ${JSON.stringify(unauthorizedSendRes.data)}`
     );
 
     // -------------------------------------------------------------
-    // SUITE 10: AES-256-GCM Token Encryption & Leak Prevention
+    // SUITE 10: AES-256-GCM Credential Encryption & Leak Prevention
     // -------------------------------------------------------------
-    console.log('\n\x1b[1m[SUITE 10] Cryptographic Protection & Token Encryption\x1b[0m');
-    const sampleRawRefreshToken = '1//04test_google_oauth_refresh_token_sample_secret_key_xyz_12345';
-    const encrypted = encryptToken(sampleRawRefreshToken);
+    console.log('\n\x1b[1m[SUITE 10] Cryptographic Protection & SMTP Credential Encryption\x1b[0m');
+    const sampleRawSmtpSecret = 'test_smtp_app_password_sample_secret_key_xyz_12345';
+    const encrypted = encryptToken(sampleRawSmtpSecret);
 
     assert(
-      encrypted.encrypted !== sampleRawRefreshToken,
-      'Ciphertext is cryptographically distinct from plaintext token',
+      encrypted.encrypted !== sampleRawSmtpSecret,
+      'Ciphertext is cryptographically distinct from plaintext secret',
       'SUITE 10'
     );
     assert(
@@ -467,46 +481,69 @@ async function runTestSuite() {
       'SUITE 10'
     );
 
-    const decrypted = decryptToken(encrypted.encrypted, encrypted.iv, encrypted.authTag);
+    const decrypted = decryptToken(
+      encrypted.encrypted,
+      encrypted.iv,
+      encrypted.authTag,
+      encrypted.keyVersion
+    );
     assert(
-      decrypted === sampleRawRefreshToken,
-      'AES-256-GCM token decryption successfully recovers original plaintext',
+      decrypted === sampleRawSmtpSecret,
+      'AES-256-GCM credential decryption successfully recovers original plaintext',
       'SUITE 10'
     );
 
-    // Seed test GmailConnection for User A to verify API output masking
-    await prisma.gmailConnection.upsert({
-      where: { userId: userAId },
-      create: {
+    // Seed test Mailbox for User A to verify API output masking
+    const createdMailbox = await prisma.mailbox.create({
+      data: {
         userId: userAId,
-        gmailAddress: 'alice.test.outreach@gmail.com',
-        encryptedRefreshToken: encrypted.encrypted,
+        label: 'Test SMTP Mailbox',
+        presetKey: 'custom',
+        fromEmail: 'alice.test.outreach@example.com',
+        smtpHost: 'smtp.example.com',
+        smtpPort: 465,
+        smtpSecure: true,
+        smtpUsername: 'alice.test.outreach@example.com',
+        encryptedPassword: encrypted.encrypted,
         iv: encrypted.iv,
         authTag: encrypted.authTag,
-        connected: true,
-      },
-      update: {
-        connected: true,
+        keyVersion: encrypted.keyVersion,
+        status: 'ACTIVE',
       },
     });
 
-    // Admin inspects gmail accounts API
-    const adminGmailAccounts = await request(baseUrl, '/api/admin/gmail-accounts', {
+    // Admin inspects mailboxes API
+    const adminMailboxes = await request(baseUrl, '/api/admin/mailboxes', {
       method: 'GET',
       headers: adminAuthHeader,
     });
 
-    const userAGmailView = (adminGmailAccounts.data as any[]).find((c) => c.userId === userAId);
+    const userAMailboxView = (adminMailboxes.data as any[]).find(
+      (c) => c.id === createdMailbox.id
+    );
     assert(
-      userAGmailView !== undefined,
-      'Admin can inspect employee Gmail connection metadata',
+      userAMailboxView !== undefined,
+      'Admin can inspect employee SMTP mailbox metadata',
       'SUITE 10'
     );
     assert(
-      userAGmailView?.encryptedRefreshToken === undefined &&
-        userAGmailView?.iv === undefined &&
-        userAGmailView?.authTag === undefined,
-      'Cryptographic tokens and refresh credentials are never exposed via API responses',
+      userAMailboxView?.encryptedPassword === undefined &&
+        userAMailboxView?.iv === undefined &&
+        userAMailboxView?.authTag === undefined &&
+        userAMailboxView?.smtpPassword === undefined,
+      'Encrypted SMTP passwords, IVs, and authTags are never exposed via API responses',
+      'SUITE 10'
+    );
+
+    // Verify query-string ?token= auth is rejected (must use header or cookie)
+    const queryTokenRes = await request(
+      baseUrl,
+      `/api/user/mailboxes?token=${encodeURIComponent(userAToken)}`,
+      { method: 'GET' }
+    );
+    assert(
+      queryTokenRes.status === 401,
+      'Query-string ?token= authentication is disabled (Returns HTTP 401)',
       'SUITE 10'
     );
 
@@ -542,15 +579,18 @@ async function runTestSuite() {
     // -------------------------------------------------------------
     // Clean up temporary test accounts
     // -------------------------------------------------------------
-    console.log('\n[INFO] Cleaning up test fixtures from PostgreSQL...');
-    await prisma.generatedEmail.deleteMany({ where: { userId: { in: [userAId, userBId] } } });
-    await prisma.campaign.deleteMany({ where: { userId: { in: [userAId, userBId] } } });
-    await prisma.recipient.deleteMany({ where: { userId: { in: [userAId, userBId] } } });
-    await prisma.gmailConnection.deleteMany({ where: { userId: { in: [userAId, userBId] } } });
-    await prisma.suppressionEntry.deleteMany({ where: { userId: { in: [userAId, userBId] } } });
-    await prisma.auditLog.deleteMany({ where: { actorUserId: { in: [userAId, userBId] } } });
-    await prisma.user.deleteMany({ where: { id: { in: [userAId, userBId] } } });
-    console.log('[INFO] Test fixtures cleaned up successfully.');
+    const cleanupIds = [userAId, userBId].filter(Boolean) as string[];
+    if (cleanupIds.length > 0) {
+      console.log('\n[INFO] Cleaning up test fixtures from PostgreSQL...');
+      await prisma.generatedEmail.deleteMany({ where: { userId: { in: cleanupIds } } });
+      await prisma.campaign.deleteMany({ where: { userId: { in: cleanupIds } } });
+      await prisma.recipient.deleteMany({ where: { userId: { in: cleanupIds } } });
+      await prisma.mailbox.deleteMany({ where: { userId: { in: cleanupIds } } });
+      await prisma.suppressionEntry.deleteMany({ where: { userId: { in: cleanupIds } } });
+      await prisma.auditLog.deleteMany({ where: { actorUserId: { in: cleanupIds } } });
+      await prisma.user.deleteMany({ where: { id: { in: cleanupIds } } });
+      console.log('[INFO] Test fixtures cleaned up successfully.');
+    }
 
   } finally {
     server.close();

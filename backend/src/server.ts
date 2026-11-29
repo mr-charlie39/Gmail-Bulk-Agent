@@ -2,6 +2,7 @@ import app from './app';
 import { env } from './config/env';
 import { prisma } from './config/db';
 import { logger } from './utils/logger';
+import { MailSenderService } from './services/mailSender.service';
 
 const PORT = parseInt(env.PORT, 10) || 5000;
 
@@ -41,12 +42,12 @@ async function bootstrap() {
 
     const server = app.listen(PORT, () => {
       logger.info(`Enterprise Email Outreach Agent backend running on http://localhost:${PORT}`);
-      logger.info(`Google OAuth Redirect URI: ${env.GOOGLE_REDIRECT_URI}`);
       logger.info(`Environment: ${env.NODE_ENV}`);
     });
 
     const shutdown = async () => {
       logger.info('Gracefully shutting down server...');
+      MailSenderService.closeAllPools();
       server.close(async () => {
         await prisma.$disconnect();
         logger.info('Database connection closed.');

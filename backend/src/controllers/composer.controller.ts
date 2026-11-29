@@ -1,11 +1,31 @@
 import { Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { prisma } from '../config/db';
 import { AuthRequest } from '../types';
 import { EmailTemplateService } from '../services/emailTemplateService';
 import { SlopMonsterService } from '../services/slopMonsterService';
+import { BulkComposerService } from '../services/bulkComposer.service';
 import { logAudit } from '../utils/auditLogger';
 
+const bulkCreateSchema = z.object({
+  clientRequestId: z.string().min(1, 'clientRequestId is required').max(120),
+  concern: z.string().min(1, 'Concern is required').max(150),
+  bodyTemplate: z.string().min(1, 'Email body is required').max(50000),
+  recipientIds: z.array(z.string().min(1)).min(1, 'Select at least one recipient').max(1000),
+  attachmentIds: z.array(z.string().min(1)).max(5).optional().default([]),
+});
+
 export class ComposerController {
+  public static async bulkCreate(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const validated = bulkCreateSchema.parse(req.body);
+      const result = await BulkComposerService.bulkCreate(req.user!.id, validated);
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /**
    * Retrieves all available templates for the user
    * GET /api/composer/templates
@@ -201,9 +221,14 @@ export class ComposerController {
       });
 
       if (sendImmediately) {
-        const { GmailService } = await import('../services/gmail.service');
-        const sendResult = await GmailService.sendApprovedEmail(draftId, userId);
-        res.json({ approved, dispatched: true, sendResult });
+        const { EmailQueueService } = await import('../services/emailQueue.service');
+        const enqueueResult = await EmailQueueService.enqueueApprovedEmails(userId, [draftId]);
+        res.status(202).json({
+          approved,
+          dispatched: enqueueResult.queuedCount > 0,
+          queued: enqueueResult.queuedCount > 0,
+          enqueueResult,
+        });
         return;
       }
 

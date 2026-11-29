@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/config/db';
 
@@ -13,20 +14,38 @@ async function seed() {
 
   const adminEmail = rawEmail.trim().toLowerCase();
 
-  // Check if administrator already exists to avoid resetting credentials on restart
-  const existingAdmin = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { email: adminEmail },
-        { role: 'ADMIN' },
-      ],
-    },
+  // Check if target administrator already exists to avoid resetting credentials on restart
+  const existingByEmail = await prisma.user.findUnique({
+    where: { email: adminEmail },
   });
 
-  if (existingAdmin) {
-    console.log(`[SEED] Administrator already exists (${existingAdmin.email}, role: ${existingAdmin.role}). Preserving existing credentials.`);
+  const existingAnyAdmin = existingByEmail
+    ? existingByEmail
+    : await prisma.user.findFirst({ where: { role: 'ADMIN' } });
+
+  const isPlaceholderOnlyAdmin =
+    !existingByEmail &&
+    existingAnyAdmin?.email === 'your-admin@example.com' &&
+    adminEmail !== 'your-admin@example.com';
+
+  const allowAdditionalAdmin = process.env.SEED_ALLOW_ADDITIONAL_ADMIN === 'true';
+
+  if (existingByEmail) {
+    console.log(
+      `[SEED] Administrator ${existingByEmail.email} already exists. Preserving existing credentials.`
+    );
+  } else if (existingAnyAdmin && !isPlaceholderOnlyAdmin && !allowAdditionalAdmin) {
+    console.log(
+      `[SEED] Administrator already exists (${existingAnyAdmin.email}, role: ${existingAnyAdmin.role}). Preserving existing credentials.`
+    );
   } else {
-    console.log(`[SEED] Seeding initial administrator account: ${adminEmail}`);
+    if (isPlaceholderOnlyAdmin) {
+      console.log(
+        `[SEED] Existing placeholder admin (${existingAnyAdmin!.email}) preserved; creating configured admin: ${adminEmail}`
+      );
+    } else {
+      console.log(`[SEED] Seeding initial administrator account: ${adminEmail}`);
+    }
 
     const saltRounds = 12;
     const passwordHash = await bcrypt.hash(initialPassword, saltRounds);

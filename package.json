@@ -2,15 +2,17 @@
   "name": "email-outreach-agent",
   "version": "1.0.0",
   "private": true,
-  "description": "Enterprise-grade AI-powered email outreach agent with Google OAuth, Gmail API, human-in-the-loop approval, and PostgreSQL",
+  "description": "Multi-tenant SMTP email outreach platform with human-in-the-loop approval, pg-boss pacing queue, and PostgreSQL",
   "scripts": {
     "dev:backend": "cd backend && npm run dev",
+    "dev:worker": "cd backend && npm run dev:worker",
     "dev:frontend": "cd frontend && npm run dev",
     "build:backend": "cd backend && npm run build",
     "build:frontend": "cd frontend && npm run build",
-    "start": "cd backend && npm start"
+    "start": "cd backend && npm start",
+    "start:worker": "cd backend && npm run worker"
   },
-  "keywords": ["ai", "outreach", "gmail", "automation", "gemini", "oauth2", "typescript"],
+  "keywords": ["outreach", "smtp", "imap", "pg-boss", "nodemailer", "typescript"],
   "author": "",
   "license": "ISC"
 }

@@ -53,7 +53,7 @@ export const Suppression: React.FC = () => {
             Suppression & Unsubscribe List
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Protects your Gmail sender domain reputation by hard-blocking emails to unsubscribed or bounced contacts.
+            Protects your sender domain reputation by hard-blocking emails to unsubscribed or bounced contacts.
           </p>
         </div>
 

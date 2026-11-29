@@ -18,6 +18,12 @@ enum AccountStatus {
   INACTIVE
 }
 
+enum MailboxStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+}
+
 model User {
   id                 String             @id @default(uuid())
   fullName           String             @default("User")
@@ -32,7 +38,7 @@ model User {
 
   profile            UserProfile?
   templates          EmailTemplate[]
-  gmailConnection    GmailConnection?
+  mailboxes          Mailbox[]
   recipients         Recipient[]
   campaigns          Campaign[]
   generatedEmails    GeneratedEmail[]
@@ -40,6 +46,7 @@ model User {
   followUps          FollowUp[]
   suppressionEntries SuppressionEntry[]
   auditLogs          AuditLog[]         @relation("ActorAuditLogs")
+  attachments        Attachment[]
 }
 
 model UserProfile {
@@ -79,18 +86,66 @@ model EmailTemplate {
   updatedAt        DateTime @updatedAt
 }
 
-model GmailConnection {
-  id                    String    @id @default(uuid())
-  userId                String    @unique
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  gmailAddress          String
-  encryptedRefreshToken String
-  iv                    String
-  authTag               String
-  tokenVersion          Int       @default(1)
-  connected             Boolean   @default(true)
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+model Mailbox {
+  id                         String                 @id @default(uuid())
+  userId                     String
+  user                       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label                      String
+  presetKey                  String?                // e.g., gmail_ssl, gmail_starttls, outlook, zoho, custom
+  fromEmail                  String
+  fromName                   String?
+  smtpHost                   String
+  smtpPort                   Int
+  smtpSecure                 Boolean                @default(true)
+  smtpUsername               String
+  encryptedPassword          String
+  iv                         String
+  authTag                    String
+  keyVersion                 Int                    @default(1)
+  imapHost                   String?
+  imapPort                   Int?
+  imapSecure                 Boolean                @default(true)
+  dailyLimit                 Int                    @default(30)
+  sentToday                  Int                    @default(0)
+  windowStartedAt            DateTime               @default(now())
+  minDelaySeconds            Int                    @default(30)
+  maxDelaySeconds            Int                    @default(120)
+  sendWindowStart            Int                    @default(8) // Local hour 0-23
+  sendWindowEnd              Int                    @default(18) // Local hour 0-23
+  timezone                   String                 @default("UTC")
+  nextSendAt                 DateTime?
+  gradualRampEnabled         Boolean                @default(false)
+  rampStepPerDay             Int                    @default(10)
+  adminMaxDailyLimitOverride Int?
+  lastImapUid                Int?
+  lastImapUidValidity        String?
+  lastImapCheckedAt          DateTime?
+  status                     MailboxStatus          @default(ACTIVE)
+  lastError                  String?
+  lastVerifiedAt             DateTime?
+  createdAt                  DateTime               @default(now())
+  updatedAt                  DateTime               @updatedAt
+
+  generatedEmails            GeneratedEmail[]
+  sentEmails                 SentEmail[]
+  imapProcessedMessages      ImapProcessedMessage[]
+
+  @@index([userId])
+  @@index([userId, status])
+}
+
+model ImapProcessedMessage {
+  id          String   @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  uidValidity String
+  messageUid  Int
+  messageId   String?
+  kind        String   // REPLY, BOUNCE, OTHER
+  processedAt DateTime @default(now())
+
+  @@unique([mailboxId, uidValidity, messageUid])
+  @@index([mailboxId])
 }
 
 model Recipient {
@@ -119,6 +174,9 @@ model Campaign {
   userId          String
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name            String
+  concern         String?
+  bodyTemplate    String?
+  clientRequestId String?
   promptTemplate  String?
   subjectTemplate String?
   status          String   @default("DRAFT") // DRAFT, ACTIVE, PAUSED, COMPLETED
@@ -129,31 +187,68 @@ model Campaign {
   generatedEmails GeneratedEmail[]
   sentEmails      SentEmail[]
   followUps       FollowUp[]
+
+  @@unique([userId, clientRequestId])
 }
 
 model GeneratedEmail {
-  id              String    @id @default(uuid())
-  userId          String
-  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  campaignId      String?
-  campaign        Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  recipientId     String
-  recipient       Recipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
-  templateId      String?
-  templateKey     String?
-  subject         String
-  body            String
-  bodyHtml        String?
-  status          String    @default("DRAFT") // DRAFT, QUALITY_CHECKED, APPROVED, QUEUED, GMAIL_ACCEPTED, FAILED, BOUNCED, CANCELLED
-  approvalStatus  String    @default("DRAFT") // Backward compatibility
-  slopScore       Int?
-  slopClean       Boolean?  @default(false)
-  slopReport      String?
-  rejectionReason String?
-  approvedAt      DateTime?
-  sentAt          DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id               String            @id @default(uuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId       String?
+  campaign         Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  recipientId      String
+  recipient        Recipient         @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  mailboxId        String?
+  mailbox          Mailbox?          @relation(fields: [mailboxId], references: [id], onDelete: SetNull)
+  templateId       String?
+  templateKey      String?
+  subject          String
+  body             String
+  bodyHtml         String?
+  status           String            @default("DRAFT") // DRAFT, QUALITY_CHECKED, PENDING_APPROVAL, APPROVED, QUEUED, SENDING, SMTP_ACCEPTED, FAILED, BOUNCED, CANCELLED, REJECTED
+  approvalStatus   String            @default("DRAFT") // Backward compatibility
+  editedManually   Boolean           @default(false)
+  slopScore        Int?
+  slopClean        Boolean?          @default(false)
+  slopReport       String?
+  rejectionReason  String?
+  errorMessage     String?
+  approvedAt       DateTime?
+  queuedAt         DateTime?
+  sendingStartedAt DateTime?
+  sentAt           DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  attachments      EmailAttachment[]
+
+  @@index([userId, status])
+  @@index([campaignId, status])
+}
+
+model Attachment {
+  id          String            @id @default(uuid())
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  filename    String
+  mimeType    String
+  size        Int
+  sha256      String
+  storagePath String
+  createdAt   DateTime          @default(now())
+  emails      EmailAttachment[]
+
+  @@index([userId])
+}
+
+model EmailAttachment {
+  generatedEmailId String
+  attachmentId     String
+  generatedEmail   GeneratedEmail @relation(fields: [generatedEmailId], references: [id], onDelete: Cascade)
+  attachment       Attachment     @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@id([generatedEmailId, attachmentId])
+  @@index([attachmentId])
 }
 
 model SentEmail {
@@ -164,28 +259,49 @@ model SentEmail {
   campaign       Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   recipientId    String
   recipient      Recipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  mailboxId      String?
+  mailbox        Mailbox?  @relation(fields: [mailboxId], references: [id], onDelete: SetNull)
   subject        String?
-  gmailMessageId String?
-  gmailThreadId  String?
-  status         String    @default("GMAIL_ACCEPTED") // GMAIL_ACCEPTED, FAILED, BOUNCED
+  messageId      String?
+  threadId       String?
+  status         String    @default("SMTP_ACCEPTED") // SMTP_ACCEPTED, FAILED, BOUNCED, REPLIED
   sentAt         DateTime  @default(now())
+  repliedAt      DateTime?
+  replyMessageId String?
+  bouncedAt      DateTime?
+  bounceReason   String?
   errorMessage   String?
+
+  @@index([userId, sentAt])
+  @@index([mailboxId, sentAt])
+  @@index([messageId])
+  @@index([recipientId])
 }
 
 model FollowUp {
-  id             String    @id @default(uuid())
-  userId         String
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  campaignId     String?
-  campaign       Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  recipientId    String
-  recipient      Recipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
-  promptTemplate String?
-  delayDays      Int       @default(3)
-  scheduledAt    DateTime
-  status         String    @default("SCHEDULED") // SCHEDULED, SENT, CANCELLED
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId       String?
+  campaign         Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  recipientId      String
+  recipient        Recipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  generatedEmailId String?
+  sentEmailId      String?
+  subject          String?
+  body             String?
+  promptTemplate   String?
+  delayDays        Int       @default(3)
+  scheduledAt      DateTime
+  sentAt           DateTime?
+  cancelReason     String?
+  errorMessage     String?
+  status           String    @default("SCHEDULED") // SCHEDULED, QUEUED, SENT, CANCELLED, FAILED
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([recipientId, status])
 }
 
 model AuditLog {

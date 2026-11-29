@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { logger } from '../utils/logger';
+import { AppError } from '../utils/appError';
 
 export const errorHandler = (
   err: any,
@@ -17,6 +18,15 @@ export const errorHandler = (
       code: 'VALIDATION_ERROR',
       error: 'Validation failed',
       details: err.flatten().fieldErrors,
+      requestId,
+    });
+    return;
+  }
+
+  if (err instanceof AppError && err.isOperational && err.statusCode < 500) {
+    res.status(err.statusCode).json({
+      code: err.code,
+      error: err.message,
       requestId,
     });
     return;

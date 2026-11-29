@@ -1,19 +1,33 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../types';
-import { GmailService } from '../services/gmail.service';
+import { EmailQueueService } from '../services/emailQueue.service';
 
 export class EmailController {
   public static async sendEmail(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = req.params.id as string;
-      const result = await GmailService.sendApprovedEmail(id, req.user!.id);
-      if (!result.success) {
-        res.status(400).json(result);
+      const enqueueResult = await EmailQueueService.enqueueApprovedEmails(req.user!.id, [id]);
+      if (enqueueResult.queuedCount === 0) {
+        res.status(400).json({
+          success: false,
+          error:
+            'Email cannot be queued. It must exist in your workspace and be explicitly APPROVED before sending.',
+          ...enqueueResult,
+        });
         return;
       }
-      res.json(result);
+
+      res.json({
+        success: true,
+        status: 'QUEUED',
+        ...enqueueResult,
+      });
     } catch (error: any) {
-      res.status(400).json({ error: error.message });
+      if (error?.statusCode === 400 || error?.statusCode === 403) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      next(error);
     }
   }
 
@@ -25,17 +39,22 @@ export class EmailController {
         return;
       }
 
-      const results = [];
-      for (const id of emailIds) {
-        try {
-          const resSend = await GmailService.sendApprovedEmail(id, req.user!.id);
-          results.push({ emailId: id, ...resSend });
-        } catch (err: any) {
-          results.push({ emailId: id, success: false, error: err.message });
-        }
-      }
+      const enqueueResult = await EmailQueueService.enqueueApprovedEmails(req.user!.id, emailIds);
+      res.status(202).json({
+        success: true,
+        status: 'QUEUED',
+        ...enqueueResult,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      res.json({ results });
+  public static async getProgress(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const campaignId = typeof req.query.campaignId === 'string' ? req.query.campaignId : undefined;
+      const progress = await EmailQueueService.getProgressSummary(req.user!.id, campaignId);
+      res.json(progress);
     } catch (error) {
       next(error);
     }

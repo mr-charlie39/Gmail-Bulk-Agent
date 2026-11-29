@@ -4,33 +4,31 @@ import { Settings, ShieldCheck, Database, Cpu, Lock, CheckCircle2 } from 'lucide
 export const AdminSettings: React.FC = () => {
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Top Banner */}
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
           <Settings className="h-6 w-6 text-rose-500" />
-          System Settings & Platform Architecture
+          System Settings &amp; Platform Architecture
         </h1>
         <p className="text-xs text-slate-400 mt-1">
-          Review enterprise configurations, cryptographic safeguards, and infrastructure parameters.
+          Review enterprise configurations, cryptographic safeguards, and queue/SMTP parameters.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Core Infrastructure */}
         <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
             <Database className="h-5 w-5 text-indigo-400" />
-            <h3 className="text-sm font-bold text-slate-200">Database & Tenancy Architecture</h3>
+            <h3 className="text-sm font-bold text-slate-200">Database &amp; Queue Architecture</h3>
           </div>
 
           <div className="space-y-3 text-xs">
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
               <span className="text-slate-400">Database Engine</span>
-              <span className="font-semibold text-slate-200">PostgreSQL (Supabase Pooler)</span>
+              <span className="font-semibold text-slate-200">PostgreSQL (Prisma ORM)</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">ORM & Migration</span>
-              <span className="text-slate-200">Prisma Client v6.4+</span>
+              <span className="text-slate-400">Background Queue</span>
+              <span className="text-slate-200">pg-boss (PostgreSQL-backed, no Redis)</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
               <span className="text-slate-400">Isolation Model</span>
@@ -45,7 +43,6 @@ export const AdminSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* Security & Cryptography */}
         <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
             <Lock className="h-5 w-5 text-rose-500" />
@@ -58,64 +55,60 @@ export const AdminSettings: React.FC = () => {
               <span className="text-slate-200 font-mono">Bcrypt (12 Salt Rounds)</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">OAuth Refresh Token Storage</span>
-              <span className="text-emerald-400 font-mono font-medium">AES-256-GCM + IV + Tag</span>
+              <span className="text-slate-400">SMTP Credential Storage</span>
+              <span className="text-emerald-400 font-mono font-medium">AES-256-GCM + Key Versioning</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">Session Cookie Transport</span>
-              <span className="text-slate-200">HTTP-Only, SameSite=Lax</span>
+              <span className="text-slate-400">Unsubscribe Links</span>
+              <span className="text-slate-200 font-mono">HMAC-SHA256 Signed (RFC 8058)</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">Rate Limiter</span>
-              <span className="text-slate-200">15 attempts / 15m (Auth)</span>
+              <span className="text-slate-400">SSRF Protection</span>
+              <span className="text-emerald-400 font-medium">IPv4/IPv6 + DNS Pinning + Port Allowlist</span>
             </div>
           </div>
         </div>
 
-        {/* AI & Outreach Intelligence */}
         <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
             <Cpu className="h-5 w-5 text-purple-400" />
-            <h3 className="text-sm font-bold text-slate-200">Outreach Intelligence & Engine</h3>
+            <h3 className="text-sm font-bold text-slate-200">Composition &amp; Quality Engine</h3>
           </div>
 
           <div className="space-y-3 text-xs">
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">AI Model</span>
-              <span className="text-purple-300 font-mono">Google Gemini 3.8-Flash</span>
+              <span className="text-slate-400">Draft Generation</span>
+              <span className="text-purple-300 font-mono">Deterministic Templates + SlopMonster</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
               <span className="text-slate-400">Human Guardrail Policy</span>
-              <span className="text-amber-400 font-medium">PENDING_APPROVAL Gate Enforced</span>
+              <span className="text-amber-400 font-medium">Explicit Approval Gate Enforced</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">Deliverability Compliance</span>
-              <span className="text-emerald-400">RFC 5322 MIME (Date, Message-ID, Base64)</span>
+              <span className="text-slate-400">Outbound Protocol</span>
+              <span className="text-emerald-400">Nodemailer SMTP (List-Unsubscribe + Message-ID)</span>
             </div>
           </div>
         </div>
 
-        {/* Google OAuth Configuration */}
         <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
             <ShieldCheck className="h-5 w-5 text-emerald-400" />
-            <h3 className="text-sm font-bold text-slate-200">Google OAuth 2.0 Client Profile</h3>
+            <h3 className="text-sm font-bold text-slate-200">Inbound Bounce &amp; Reply Sync</h3>
           </div>
 
           <div className="space-y-3 text-xs">
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">Authorized Client ID</span>
-              <span className="text-slate-300 font-mono truncate max-w-xs">
-                525514666207-...apps.googleusercontent.com
-              </span>
+              <span className="text-slate-400">IMAP Poller</span>
+              <span className="text-slate-300 font-mono">imapflow + mailparser (Per-Mailbox Optional)</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">Redirect URI</span>
-              <span className="text-slate-300 font-mono">/api/auth/google/callback</span>
+              <span className="text-slate-400">Hard Bounces</span>
+              <span className="text-slate-300">Auto-Suppressed + Follow-Ups Cancelled</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-              <span className="text-slate-400">OAuth Scopes</span>
-              <span className="text-slate-300 font-mono">gmail.send, userinfo.email</span>
+              <span className="text-slate-400">Detected Replies</span>
+              <span className="text-slate-300">Marked REPLIED + Follow-Ups Cancelled</span>
             </div>
           </div>
         </div>

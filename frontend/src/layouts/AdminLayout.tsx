@@ -33,7 +33,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
   const navItems = [
     { label: 'Overview', path: '/admin/dashboard', icon: LayoutDashboard },
     { label: 'User Management', path: '/admin/users', icon: Users },
-    { label: 'Gmail Accounts', path: '/admin/gmail-accounts', icon: Mail },
+    { label: 'SMTP Mailboxes', path: '/admin/mailboxes', icon: Mail },
     { label: 'Campaign Monitoring', path: '/admin/campaigns', icon: Send },
     { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileText },
     { label: 'System Settings', path: '/admin/settings', icon: Settings },

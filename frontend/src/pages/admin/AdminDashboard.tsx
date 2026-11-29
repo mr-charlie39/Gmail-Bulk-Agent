@@ -87,17 +87,17 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* Connected Gmails */}
+        {/* Active SMTP Mailboxes */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400">Connected Gmail Accounts</span>
+            <span className="text-xs font-semibold text-slate-400">Active SMTP Mailboxes</span>
             <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
               <Mail className="h-4 w-4" />
             </div>
           </div>
           <div className="mt-3">
             <span className="text-2xl font-bold text-slate-100">
-              {isLoading ? '...' : stats?.connectedGmailAccounts || 0}
+              {isLoading ? '...' : `${stats?.activeMailboxes || 0} / ${stats?.totalMailboxes || 0}`}
             </span>
             <p className="text-[11px] text-emerald-400/90 mt-1.5 flex items-center gap-1">
               <span>AES-256-GCM Encrypted at Rest</span>
@@ -140,7 +140,7 @@ export const AdminDashboard: React.FC = () => {
         {/* Generated Emails */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400">Gemini AI Emails Generated</span>
+            <span className="text-xs font-semibold text-slate-400">Composed Drafts</span>
             <div className="h-8 w-8 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center">
               <Sparkles className="h-4 w-4" />
             </div>
@@ -149,14 +149,14 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-2xl font-bold text-slate-100">
               {isLoading ? '...' : stats?.totalGenerated || 0}
             </span>
-            <p className="text-[11px] text-slate-400 mt-1.5">Deliverability optimized copy</p>
+            <p className="text-[11px] text-slate-400 mt-1.5">Deterministic template drafts</p>
           </div>
         </div>
 
         {/* Total Sent */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400">Dispatched Inboxes</span>
+            <span className="text-xs font-semibold text-slate-400">SMTP Accepted</span>
             <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
               <CheckCircle className="h-4 w-4" />
             </div>
@@ -165,7 +165,7 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-2xl font-bold text-emerald-400">
               {isLoading ? '...' : stats?.totalSent || 0}
             </span>
-            <p className="text-[11px] text-slate-400 mt-1.5">RFC 5322 MIME verified</p>
+            <p className="text-[11px] text-slate-400 mt-1.5">{stats?.totalQueued || 0} currently queued/sending</p>
           </div>
         </div>
 

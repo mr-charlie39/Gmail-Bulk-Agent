@@ -196,7 +196,12 @@ export class EmailTemplateService {
       isCustom: true,
     }));
 
-    return [...BUILTIN_TEMPLATES, ...customDefs];
+    const builtinsWithIds: EmailTemplateDefinition[] = BUILTIN_TEMPLATES.map((t) => ({
+      ...t,
+      id: t.id || t.key,
+    }));
+
+    return [...builtinsWithIds, ...customDefs];
   }
 
   /**

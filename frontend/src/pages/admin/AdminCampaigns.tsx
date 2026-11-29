@@ -49,8 +49,8 @@ export const AdminCampaigns: React.FC = () => {
                   <th className="py-3 px-4">Campaign Name</th>
                   <th className="py-3 px-4">Employee Owner</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">AI Drafts Generated</th>
-                  <th className="py-3 px-4">Sent Inboxes</th>
+                  <th className="py-3 px-4">Drafts Composed</th>
+                  <th className="py-3 px-4">SMTP Accepted</th>
                   <th className="py-3 px-4 text-right">Created Date</th>
                 </tr>
               </thead>

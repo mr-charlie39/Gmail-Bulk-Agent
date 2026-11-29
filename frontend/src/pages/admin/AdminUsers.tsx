@@ -254,7 +254,7 @@ export const AdminUsers: React.FC = () => {
                   <th className="py-3 px-4">Role</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Password State</th>
-                  <th className="py-3 px-4">Gmail Status</th>
+                  <th className="py-3 px-4">SMTP Mailboxes</th>
                   <th className="py-3 px-4">Campaigns / Sent</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -305,15 +305,15 @@ export const AdminUsers: React.FC = () => {
                       )}
                     </td>
                     <td className="py-3.5 px-4">
-                      {user.gmailConnection?.connected ? (
+                      {user.mailboxes && user.mailboxes.length > 0 ? (
                         <div className="text-[11px] text-emerald-400 font-mono flex items-center gap-1">
                           <CheckCircle className="h-3 w-3" />
-                          <span className="truncate max-w-[140px]">
-                            {user.gmailConnection.gmailAddress}
+                          <span className="truncate max-w-[160px]">
+                            {user.mailboxes.filter((m) => m.status === 'ACTIVE').length}/{user.mailboxes.length} ({user.mailboxes[0].fromEmail})
                           </span>
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-500">Not Connected</span>
+                        <span className="text-[11px] text-slate-500">None configured</span>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
@@ -702,9 +702,11 @@ export const AdminUsers: React.FC = () => {
                 <span className="text-slate-200">{showDetailsModal.status}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-                <span className="text-slate-400">Connected Gmail</span>
+                <span className="text-slate-400">SMTP Mailboxes</span>
                 <span className="text-slate-200 font-mono">
-                  {showDetailsModal.gmailConnection?.gmailAddress || 'None'}
+                  {showDetailsModal.mailboxes && showDetailsModal.mailboxes.length > 0
+                    ? showDetailsModal.mailboxes.map((m) => `${m.fromEmail} (${m.status})`).join(', ')
+                    : 'None'}
                 </span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-slate-800/60">

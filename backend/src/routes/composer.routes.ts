@@ -10,6 +10,7 @@ router.get('/templates', ComposerController.getTemplates);
 router.post('/templates', ComposerController.createCustomTemplate);
 router.delete('/templates/:id', ComposerController.deleteCustomTemplate);
 
+router.post('/bulk-create', ComposerController.bulkCreate);
 router.post('/generate', ComposerController.generateDraft);
 router.post('/batch-generate', ComposerController.batchGenerate);
 router.post('/check-slop', ComposerController.checkCopyQuality);

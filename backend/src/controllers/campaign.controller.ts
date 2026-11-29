@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../types';
 import { CampaignService } from '../services/campaign.service';
+import { EmailQueueService } from '../services/emailQueue.service';
 import { createCampaignSchema, updateCampaignSchema } from '../validators/campaign.validator';
 
 export class CampaignController {
@@ -53,6 +54,35 @@ export class CampaignController {
       const id = req.params.id as string;
       await CampaignService.delete(id, req.user!.id);
       res.json({ success: true });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async send(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const enqueueResult = await EmailQueueService.enqueueCampaignApprovedEmails(req.user!.id, id);
+      if (enqueueResult.totalRequested === 0) {
+        res.status(400).json({ error: 'No approved emails found ready for dispatch in this campaign.' });
+        return;
+      }
+      res.status(202).json({
+        success: true,
+        status: 'QUEUED',
+        totalQueued: enqueueResult.queuedCount,
+        ...enqueueResult,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getProgress(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const progress = await EmailQueueService.getProgressSummary(req.user!.id, id);
+      res.json(progress);
     } catch (error) {
       next(error);
     }
